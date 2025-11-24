@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">douyin_friend</string>
+    <string name="to_follow">关注</string>
+    <string name="following">已关注</string>
+    <string name="tab_mutual">互关</string>
+    <string name="tab_following">关注</string>
+    <string name="tab_followers">粉丝</string>
+    <string name="tab_friends">朋友</string>
+
+    <string name="my_following_count">我的关注（%d人）</string>
+
+    <string-array name="sort_options">
+        <item>关注用户（特别关注优先）</item>
+        <item>关注用户（关注时间排序）</item>
+        <item>所有用户（已关注优先）</item>
+    </string-array>
+</resources>

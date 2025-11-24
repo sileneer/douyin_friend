@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="red">#FE3824</color>
+    <color name="light_gray_following">#F3F3F4</color>
+    <color name="light_gray">#E9E9EA</color>
+    <color name="green">#33E088</color>
+
+    <!-- Text colors -->
+    <color name="text_primary">#000000</color>
+    <color name="text_secondary">#666666</color>
+    <color name="text_tertiary">#888888</color>
+    <color name="text_hint">#999999</color>
+
+    <!-- Background colors -->
+    <color name="background_dialog">#F5F5F5</color>
+    <color name="background_light_gray">#DDDDDD</color>
+
+    <!-- Border colors -->
+    <color name="border_light">#CCCCCC</color>
+
+</resources>
