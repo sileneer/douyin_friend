@@ -1,6 +1,5 @@
 package com.bytedance.douyin_friend.ui.adapter
 
-import android.graphics.BitmapFactory
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -13,7 +12,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.bytedance.douyin_friend.R
 import com.bytedance.douyin_friend.data.model.User
-import java.io.IOException
+import com.bytedance.douyin_friend.utils.ImageLoader
 
 class FollowAdapter(
     private val onItemClick: (User) -> Unit,
@@ -60,16 +59,13 @@ class FollowAdapter(
         private val moreButton: ImageView = itemView.findViewById(R.id.image_more)
 
         fun bind(user: User) {
-            try {
-                val inputStream = itemView.context.assets.open(user.avatarUrl)
-                val bitmap = BitmapFactory.decodeStream(inputStream)
-                avatarImageView.setImageBitmap(bitmap)
-                inputStream.close()
-            } catch (e: IOException) {
-                e.printStackTrace()
-                // placeholder if image fails to load
-                avatarImageView.setImageResource(android.R.drawable.ic_menu_report_image)
-            }
+            // load avatar photo using ImageLoader (both from local and urls)
+            ImageLoader.loadAvatar(
+                context = itemView.context,
+                imageView = avatarImageView,
+                url = user.avatarUrl
+            )
+
             updateDisplayName(user)
             updateFollowButton(user)
             updateSpecialFollowLabel(user)

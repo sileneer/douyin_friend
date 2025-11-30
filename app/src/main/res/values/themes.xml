@@ -7,6 +7,11 @@
 
     <style name="Theme.Douyin_friend" parent="Base.Theme.Douyin_friend" />
 
+    <!-- MainActivity theme with white background to prevent overdraw -->
+    <style name="Theme.Douyin_friend.MainActivity" parent="Theme.Douyin_friend">
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+
     <!-- Tab text appearance - customize text size here -->
     <style name="TabTextAppearance">
         <item name="android:textSize">18sp</item>

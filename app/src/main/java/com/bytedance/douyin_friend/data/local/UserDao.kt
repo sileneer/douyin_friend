@@ -21,8 +21,14 @@ interface UserDao {
     @Query("SELECT * FROM users ORDER BY isSpecialFollow DESC, isFollowing DESC, followTime DESC")
     fun getAllUsers(): Flow<List<User>>
 
+    @Query("SELECT * FROM users ORDER BY isFollowing ASC, followTime DESC")
+    fun getAllUsersUnfollowedFirst(): Flow<List<User>>
+
     @Query("SELECT COUNT(*) FROM users WHERE isFollowing = 1")
     fun getFollowingCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM users")
+    suspend fun getAllUsersCount(): Int
 
     @Query("SELECT * FROM users WHERE userId = :userId")
     suspend fun getUserById(userId: String): User?

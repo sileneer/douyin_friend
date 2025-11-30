@@ -1,6 +1,5 @@
 package com.bytedance.douyin_friend.data.local
 
-
 import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
@@ -27,7 +26,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "douyin_follow_database"
                 )
-                    .fallbackToDestructiveMigration(false)
+                    .fallbackToDestructiveMigration(true)  // 开发阶段允许销毁重建
                     .build()
                 INSTANCE = instance
                 instance

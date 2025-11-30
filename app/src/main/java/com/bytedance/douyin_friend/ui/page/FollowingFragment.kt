@@ -14,6 +14,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.bytedance.douyin_friend.R
 import com.bytedance.douyin_friend.data.local.AppDatabase
 import com.bytedance.douyin_friend.data.model.User
@@ -21,10 +22,24 @@ import com.bytedance.douyin_friend.data.repository.UserRepository
 import com.bytedance.douyin_friend.databinding.FragmentFollowingBinding
 import com.bytedance.douyin_friend.ui.adapter.FollowAdapter
 import com.bytedance.douyin_friend.ui.adapter.FollowHeaderAdapter
+import com.bytedance.douyin_friend.ui.adapter.LoadingFooterAdapter
 import com.bytedance.douyin_friend.ui.viewmodel.FollowViewModel
 import com.bytedance.douyin_friend.ui.viewmodel.FollowViewModelFactory
+import com.bytedance.douyin_friend.utils.ImageLoader
 import com.google.android.material.bottomsheet.BottomSheetDialog
 
+/**
+ * 关注列表页面
+ *
+ * 数据流程说明：
+ * 1. 首次启动：从服务端加载初始数据（1000个用户），保存到本地数据库
+ * 2. 用户编辑（关注/取消关注/备注）：直接更新本地数据库，LiveData 自动刷新 UI
+ * 3. 下拉刷新：仅刷新 UI 显示，不重新加载数据（保留用户编辑）
+ * 4. 滚动分页：从服务端加载更多数据（如果本地数据不足）
+ * 5. 重启 App：从本地数据库恢复数据（包含所有用户编辑）
+ *
+ * 注意：用户的所有编辑（关注状态、备注等）都会持久化到本地数据库
+ */
 class FollowingFragment : Fragment() {
 
     private var _binding: FragmentFollowingBinding? = null
@@ -33,6 +48,13 @@ class FollowingFragment : Fragment() {
     private lateinit var viewModel: FollowViewModel
     private lateinit var adapter: FollowAdapter
     private lateinit var headerAdapter: FollowHeaderAdapter
+    private lateinit var footerAdapter: LoadingFooterAdapter
+    private var hasError = false
+
+    // cache SharedPreferences instance to improve performance
+    private val prefs by lazy {
+        requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    }
 
 
     override fun onCreateView(
@@ -47,18 +69,23 @@ class FollowingFragment : Fragment() {
 
         setupViewModel()
         setupRecyclerView()
+        setupSwipeRefresh()
         observeData()
     }
 
     private fun observeData() {
         viewModel.followingUsers.observe(viewLifecycleOwner) { users ->
-
             adapter.submitList(users)
 
             // default data initialisation only when first launch
             if (users.isEmpty() && !hasInitializedData()) {
-                initDefaultData()
+                loadDataFromNetwork()
                 setDataInitialized()
+            } else if (users.isNotEmpty() && viewModel.totalFollowingCount.value == 0) {
+                val savedTotalCount = getSavedTotalCount()
+                if (savedTotalCount > 0) {
+                    viewModel.setTotalFollowingCount(savedTotalCount)
+                }
             }
 
             if (users.isEmpty()) {
@@ -70,20 +97,76 @@ class FollowingFragment : Fragment() {
             }
         }
 
-        viewModel.followingCount.observe(viewLifecycleOwner) { count ->
-            headerAdapter.updateCount(count)
+        viewModel.totalFollowingCount.observe(viewLifecycleOwner) { totalCount ->
+            headerAdapter.updateCount(totalCount)
+            if (totalCount > 0) {
+                saveTotalCount(totalCount)
+            }
+        }
+
+        viewModel.isLoading.observe(viewLifecycleOwner) { isLoading ->
+            binding.loadingIndicator.visibility = if (isLoading) View.VISIBLE else View.GONE
+            if (!isLoading) {
+                binding.swipeRefresh.isRefreshing = false
+            }
+        }
+
+        viewModel.errorMessage.observe(viewLifecycleOwner) { errorMessage ->
+            errorMessage?.let {
+                if (it.isNotEmpty()) {
+                    hasError = true
+                    Toast.makeText(requireContext(), it, Toast.LENGTH_SHORT).show()
+                    footerAdapter.updateState(LoadingFooterAdapter.STATE_ERROR)
+                }
+            }
+        }
+
+        viewModel.paginationState.observe(viewLifecycleOwner) { paginationState ->
+            paginationState?.let {
+                if (hasError) {
+                    hasError = false
+                    return@observe
+                }
+
+                when {
+                    it.isLoading -> {
+                        footerAdapter.updateState(LoadingFooterAdapter.STATE_LOADING)
+                    }
+                    !it.hasMoreData -> {
+                        footerAdapter.updateState(LoadingFooterAdapter.STATE_NO_MORE)
+                    }
+                    else -> {
+                        footerAdapter.updateState(LoadingFooterAdapter.STATE_HIDDEN)
+                    }
+                }
+            }
         }
     }
 
     private fun hasInitializedData(): Boolean {
-        val prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
         return prefs.getBoolean("has_initialised_data", false)
     }
 
     private fun setDataInitialized() {
-        requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit {
-                putBoolean("has_initialised_data", true)
-            }
+        prefs.edit {
+            putBoolean("has_initialised_data", true)
+        }
+    }
+
+    /**
+     * 保存服务端总关注数到 SharedPreferences
+     */
+    private fun saveTotalCount(totalCount: Int) {
+        prefs.edit {
+            putInt("server_total_following_count", totalCount)
+        }
+    }
+
+    /**
+     * 从 SharedPreferences 读取服务端总关注数
+     */
+    private fun getSavedTotalCount(): Int {
+        return prefs.getInt("server_total_following_count", 0)
     }
 
     private fun setupViewModel() {
@@ -91,6 +174,20 @@ class FollowingFragment : Fragment() {
         val repository = UserRepository(database.userDao())
         val factory = FollowViewModelFactory(repository)
         viewModel = ViewModelProvider(this, factory)[FollowViewModel::class.java]
+    }
+
+    private fun setupSwipeRefresh() {
+        binding.swipeRefresh.setColorSchemeResources(
+            android.R.color.holo_blue_bright,
+            android.R.color.holo_green_light,
+            android.R.color.holo_orange_light,
+            android.R.color.holo_red_light
+        )
+
+        binding.swipeRefresh.setOnRefreshListener {
+            Toast.makeText(requireContext(), "刷新完成", Toast.LENGTH_SHORT).show()
+            binding.swipeRefresh.isRefreshing = false
+        }
     }
 
     private fun setupRecyclerView() {
@@ -115,30 +212,77 @@ class FollowingFragment : Fragment() {
             },
         )
 
-        val concatAdapter = ConcatAdapter(headerAdapter, adapter)
+        footerAdapter = LoadingFooterAdapter(
+            onRetryClick = {
+                viewModel.loadNextPage()
+            }
+        )
+
+        val concatAdapter = ConcatAdapter(headerAdapter, adapter, footerAdapter)
+        val layoutManager = LinearLayoutManager(requireContext())
         binding.recyclerView.adapter = concatAdapter
-        binding.recyclerView.layoutManager = LinearLayoutManager(requireContext())
+        binding.recyclerView.layoutManager = layoutManager
+
+        // 性能优化：固定大小，增加缓存
+        binding.recyclerView.setHasFixedSize(true)
+        binding.recyclerView.setItemViewCacheSize(20)
+
+        // 设置 RecycledViewPool 大小，提升滚动性能
+        val recycledViewPool = RecyclerView.RecycledViewPool()
+        recycledViewPool.setMaxRecycledViews(0, 20) // viewType 0 的最大缓存数
+        binding.recyclerView.setRecycledViewPool(recycledViewPool)
+
+        // 禁用所有 item 动画，防止分页加载时 item 插入到中间
+        // 保持列表稳定性，提升用户体验
+        binding.recyclerView.itemAnimator?.apply {
+            changeDuration = 0
+            addDuration = 0
+            removeDuration = 0
+            moveDuration = 0
+        }
+
+        // 实现分页加载和图片加载优化
+        binding.recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                super.onScrollStateChanged(recyclerView, newState)
+
+                // 滚动时暂停图片加载，停止时恢复（显著提升滑动流畅度）
+                when (newState) {
+                    RecyclerView.SCROLL_STATE_IDLE -> {
+                        // 停止滑动，恢复图片加载
+                        ImageLoader.resumeRequests(requireContext())
+                    }
+                    RecyclerView.SCROLL_STATE_DRAGGING,
+                    RecyclerView.SCROLL_STATE_SETTLING -> {
+                        // 正在滑动，暂停图片加载
+                        ImageLoader.pauseRequests(requireContext())
+                    }
+                }
+            }
+
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                super.onScrolled(recyclerView, dx, dy)
+
+                val visibleItemCount = layoutManager.childCount
+                val totalItemCount = layoutManager.itemCount
+                val firstVisibleItemPosition = layoutManager.findFirstVisibleItemPosition()
+
+                // 向下滚动时检查是否需要加载更多
+                if (dy > 0) {
+                    viewModel.checkAndLoadMore(
+                        visibleItemCount,
+                        totalItemCount,
+                        firstVisibleItemPosition
+                    )
+                }
+            }
+        })
     }
 
-    private fun initDefaultData() {
-        val defaultUsers = listOf(
-            User("1", "zhoujielun", "周杰伦", "profile_photos/img-1.png", isFollowing = true),
-            User("2", "wangyibo", "王一博", "profile_photos/img-2.png", isFollowing = true),
-            User("3", "zhangyixing", "张艺兴", "profile_photos/img-3.png", isFollowing = true),
-            User("4", "yifei", "刘亦菲", "profile_photos/img-4.png", isFollowing = true),
-            User("5", "yangmi", "杨幂", "profile_photos/img-5.png", isFollowing = true),
-            User("6", "dilireba", "迪丽热巴", "profile_photos/img-6.png", isFollowing = true),
-            User("7", "zhaoliying", "赵丽颖", "profile_photos/img-7.png", isFollowing = true),
-            User("8", "yangzi", "杨紫", "profile_photos/img-8.png", isFollowing = true),
-            User("9", "huangxiaoming", "黄晓明", "profile_photos/img-9.png", isFollowing = true),
-            User("10", "chenkun", "陈坤", "profile_photos/img-10.png", isFollowing = true),
-            User("11", "liyifeng", "李易峰", "profile_photos/img-11.png", isFollowing = true),
-            User("12", "williamchan", "陈伟霆", "profile_photos/img-12.png", isFollowing = true),
-            User("13", "luhan", "鹿晗", "profile_photos/img-13.png", isFollowing = true),
-            User("14", "kriswu", "吴亦凡", "profile_photos/img-14.png", isFollowing = true),
-            User("15", "huangzitao", "黄子韬", "profile_photos/img-15.png", isFollowing = true)
-        )
-        viewModel.initDefaultData(defaultUsers)
+    // initialisation from web server
+    private fun loadDataFromNetwork() {
+        Toast.makeText(requireContext(), "正在初始化数据...", Toast.LENGTH_SHORT).show()
+        viewModel.initializeFromNetwork()
     }
 
     private fun showMoreOptionsDialog(user: User) {

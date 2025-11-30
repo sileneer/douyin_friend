@@ -13,5 +13,6 @@
         <item>关注用户（特别关注优先）</item>
         <item>关注用户（关注时间排序）</item>
         <item>所有用户（已关注优先）</item>
+        <item>所有用户（未关注优先）</item>
     </string-array>
 </resources>

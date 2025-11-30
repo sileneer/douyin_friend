@@ -63,7 +63,7 @@
     </RelativeLayout>
 
     <!-- Divider -->
-    <View
+    <Space
         android:layout_width="match_parent"
         android:layout_height="8dp" />
 
@@ -99,7 +99,7 @@
     </LinearLayout>
 
     <!-- Divider -->
-    <View
+    <Space
         android:layout_width="match_parent"
         android:layout_height="8dp" />
 
@@ -165,7 +165,7 @@
     </LinearLayout>
 
     <!-- Bottom padding -->
-    <View
+    <Space
         android:layout_width="match_parent"
         android:layout_height="16dp" />
 
